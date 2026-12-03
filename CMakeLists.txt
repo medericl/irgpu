@@ -35,3 +35,6 @@ include_directories(src)
 add_executable(main src/main.cu src/fix_cpu.cu)
 target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${OpenMP_CXX_FLAGS}>)
 target_link_libraries(main PRIVATE OpenMP::OpenMP_CXX CCCL::CCCL nvtx3-cpp)
+
+# Test scan + compaction
+add_executable(test_compact tests/test_compact.cu src/scan.cu src/compact.cu)
