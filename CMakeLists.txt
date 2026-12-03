@@ -37,4 +37,4 @@ target_compile_options(main PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=${Open
 target_link_libraries(main PRIVATE OpenMP::OpenMP_CXX CCCL::CCCL nvtx3-cpp)
 
 # Test scan + compaction
-add_executable(test_compact tests/test_compact.cu src/scan.cu src/compact.cu)
+add_executable(test_compact tests/test_compact.cu src/compact.cu)

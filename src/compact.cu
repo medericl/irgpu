@@ -2,55 +2,158 @@
 
 #include "cuda_error_checking.cuh"
 
-void scan(int* data, int n, cudaStream_t stream);
-
-// mask[i] = 1 if in[i] != -27 else 0
-__global__ void kernel_mask(const int* in, int* mask, int n)
+// Scan one block in shared memory (Kogge-Stone)
+template <typename T>
+__device__ void block_scan(T* sh)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n)
-        mask[i] = (in[i] != -27);
+    int tid = threadIdx.x;
+    for (int offset = 1; offset < blockDim.x; offset *= 2)
+    {
+        T val = 0;
+        if (tid >= offset)
+            val = sh[tid - offset];
+        __syncthreads();
+        sh[tid] += val;
+        __syncthreads();
+    }
+
 }
 
-// sort the values ​​into the correct index, ignoring the -27
-__global__ void kernel_out(const int* in, const int* mask_index, int* out, int n)
-{
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    if (i >= n)
+// scan each block locally
+__global__ void kernel_scan_local(int* data, int n, int* block_sums)
+{
+    __shared__ int sh[1024];
+    int tid = threadIdx.x; // index shared memory
+    int gid = blockIdx.x * blockDim.x + threadIdx.x; // index global memory
+
+    // shared memory init
+    if (gid < n)
+        sh[tid] = data[gid];
+    else
+        sh[tid] = 0; // out of bounds: neutral value
+
+    __syncthreads();
+
+    block_scan(sh);
+
+    // copy to global memory
+    if (gid < n)
+        data[gid] = sh[tid];
+
+    // write the last thread of the bloc in block_sums
+    if (tid == blockDim.x - 1)
+        block_sums[blockIdx.x] = sh[tid];
+
+}
+
+__global__ void kernel_add_offset(int* data, int n, int* block_sums)
+{
+    int gid = blockIdx.x * blockDim.x + threadIdx.x; // global
+    if (blockIdx.x > 0 && gid < n)
+        data[gid] += block_sums[blockIdx.x - 1];
+}
+
+void scan_block_sums(int* data, int n, cudaStream_t stream)
+{
+    const int threads = 1024;
+    const int blocs = (n + threads - 1) / threads;
+    int* block_sums;
+    CUDA_CHECK(cudaMallocAsync(&block_sums, blocs * sizeof(int), stream));
+
+    kernel_scan_local<<<blocs, threads, 0, stream>>>(data, n, block_sums);
+
+    CUDA_CHECK(cudaGetLastError());
+
+    if (blocs > 1)
+    {
+        // scan the block_sums
+        scan_block_sums(block_sums, blocs, stream);
+
+        // add the offset to data
+        kernel_add_offset<<<blocs, threads, 0, stream>>>(data, n, block_sums);
+
+        CUDA_CHECK(cudaGetLastError());
+    }
+
+    CUDA_CHECK(cudaFreeAsync(block_sums, stream));
+}
+
+__global__ void kernel_add_offset_out(int* data, int* index_scan, int* out, int n, int* block_sums)
+{
+    int gid = blockIdx.x * blockDim.x + threadIdx.x; // global
+    if (gid >= n)
         return;
 
-    int val = in[i];
-    int index = mask_index[i] - 1;
+    int offset = 0;
+    if (blockIdx.x > 0)
+        offset = block_sums[blockIdx.x - 1];
+
+    int val = data[gid];
+    int index = index_scan[gid] + offset - 1;
+
     if (val != -27)
     {
         out[index] = val;
     }
 }
 
-// read in in and write the right ouput in out
-// exemple:
-//   in : [ 10  20  -27  -27  30  40  -27  50 ]
-//   mask : [  1   1    0    0   1   1    0   1 ] // kernel_mask(in)
-//   mask   : [  1   2    2    2   3   4    4   5 ] // scan(mask)
-//   out : [ 10  20  30  40  50 ] // kernel_out(in, mask)
-void compact_gpu(const int* in, int* out, int n, cudaStream_t stream)
+// mask and scan each block locally
+__global__ void kernel_mask_scan_local(int* data, int* index_scan, int n, int* block_sums)
+{
+    __shared__ int sh[1024];
+    int tid = threadIdx.x; // index shared memory
+    int gid = blockIdx.x * blockDim.x + threadIdx.x; // index global memory
+
+    // shared memory init
+    if (gid < n)
+        sh[tid] = data[gid] != -27;
+    else
+        sh[tid] = 0; // out of bounds: neutral value
+
+    __syncthreads();
+
+    block_scan(sh);
+
+    // copy to global memory
+    if (gid < n)
+        index_scan[gid] = sh[tid];
+
+    // write the last thread of the bloc in block_sums
+    if (tid == blockDim.x - 1)
+        block_sums[blockIdx.x] = sh[tid];
+
+}
+
+
+void compact_gpu(int* in, int* out, int n, cudaStream_t stream)
 {
     if (n == 0)
         return;
 
+    int* index_scan;
+    CUDA_CHECK(cudaMallocAsync(&index_scan, n * sizeof(int), stream));
+
     const int threads = 1024;
     const int blocs = (n + threads - 1) / threads;
-    int* mask;
-    CUDA_CHECK(cudaMallocAsync(&mask, n * sizeof(int), stream));
+    int* block_sums;
+    CUDA_CHECK(cudaMallocAsync(&block_sums, blocs * sizeof(int), stream));
 
-    kernel_mask<<<blocs, threads, 0, stream>>>(in, mask, n);
+    // execute the mask and scan
+    kernel_mask_scan_local<<<blocs, threads, 0, stream>>>(in, index_scan, n, block_sums);
+
     CUDA_CHECK(cudaGetLastError());
 
-    scan(mask, n, stream);
+    if (blocs > 1)
+    {
+        // scan the block_sums
+        scan_block_sums(block_sums, blocs, stream);
+    }
 
-    kernel_out<<<blocs, threads, 0, stream>>>(in, mask, out, n);
+    // final position = local scan + block offset, then scatter valid pixels
+    kernel_add_offset_out<<<blocs, threads, 0, stream>>>(in, index_scan, out, n, block_sums);
+
     CUDA_CHECK(cudaGetLastError());
-
-    CUDA_CHECK(cudaFreeAsync(mask, stream));
+    CUDA_CHECK(cudaFreeAsync(index_scan, stream));
+    CUDA_CHECK(cudaFreeAsync(block_sums, stream));
 }
