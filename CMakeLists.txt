@@ -38,3 +38,7 @@ target_link_libraries(main PRIVATE OpenMP::OpenMP_CXX CCCL::CCCL nvtx3-cpp)
 
 # Test scan + compaction
 add_executable(test_compact tests/test_compact.cu src/compact.cu)
+
+# Test equalization (fix map + histogram + scan + equalization)
+add_executable(test_equalize tests/test_equalize.cpp src/equalize.cu)
+target_link_libraries(test_equalize PRIVATE CUDA::cudart)
