@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>IRGPUA — Pipeline CUDA de restauration d'images</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #111827;
+    color: #0f172a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding: 24px 0;
+  }
+  .slide {
+    width: 1280px;
+    height: 720px;
+    padding: 52px 68px;
+    background: #f8fafc;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .slide.dark {
+    background: #0b1120;
+    color: #f8fafc;
+  }
+  .eyebrow {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    color: #16a34a;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .dark .eyebrow { color: #4ade80; }
+  h1 { font-size: 50px; font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
+  h2 { font-size: 31px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+  .subtitle { font-size: 20px; color: #94a3b8; margin-top: 16px; max-width: 820px; line-height: 1.45; }
+  .accent-bar { width: 52px; height: 4px; background: #22c55e; border-radius: 2px; margin-top: 24px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: stretch; flex: 1; margin-top: 24px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; align-items: stretch; margin-top: 28px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 28px; }
+  .card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 22px 24px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .dark .card {
+    background: #131c31;
+    border: 1px solid #1e293b;
+    box-shadow: none;
+  }
+  .card-title { font-size: 13px; font-family: monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #0284c7; margin-bottom: 10px; }
+  .dark .card-title { color: #38bdf8; }
+  .card-title.green { color: #16a34a; }
+  .dark .card-title.green { color: #4ade80; }
+  .card-title.red { color: #dc2626; }
+  .big-stat { font-size: 42px; font-weight: 800; font-family: monospace; margin: 6px 0 10px; }
+  .green-text { color: #16a34a; }
+  .dark .green-text { color: #4ade80; }
+  .red-text { color: #dc2626; }
+  .blue-text { color: #0284c7; }
+  ul.clean { list-style: none; display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+  ul.clean li { font-size: 17px; line-height: 1.45; color: #1e293b; padding-left: 20px; position: relative; }
+  ul.clean li::before { content: "▸"; position: absolute; left: 0; color: #16a34a; font-weight: 700; }
+  .dark ul.clean li { color: #e2e8f0; }
+  code { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 0.9em; background: #e2e8f0; padding: 2px 6px; border-radius: 4px; color: #0f172a; }
+  .dark code { background: #1e293b; color: #e2e8f0; }
+  pre { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 13.5px; line-height: 1.5; color: #e2e8f0; white-space: pre-wrap; }
+  .shot-box {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+    overflow: hidden;
+  }
+  .shot-box img { width: 100%; height: auto; object-fit: contain; border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 22px; background: #fff; border-radius: 10px; overflow: hidden; border: 1px solid #e2e8f0; }
+  th { background: #0b1120; color: #f8fafc; text-align: left; padding: 13px 18px; font-size: 14px; font-weight: 600; }
+  td { padding: 13px 18px; font-size: 15.5px; border-top: 1px solid #e2e8f0; }
+  tr.highlight { background: #ecfdf5; font-weight: 600; }
+  .bar-wrap { height: 14px; background: #e2e8f0; border-radius: 7px; overflow: hidden; margin-top: 6px; }
+  .bar { height: 100%; border-radius: 7px; }
+  .footer { display: flex; justify-content: space-between; font-size: 13px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+  .dark .footer { border-top-color: #1e293b; color: #94a3b8; }
+  @media print {
+    body { background: none; padding: 0; gap: 0; }
+    .slide { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- SLIDE 1: TITRE -->
+<section class="slide dark">
+  <div>
+    <div class="eyebrow">EPITA IRGPUA // Projet GPGPU &amp; CUDA</div>
+    <h1>Pipeline CUDA de restauration<br>d'images temps réel</h1>
+    <p class="subtitle">24 à 30 images PGM corrompues &bull; Compaction, égalisation d'histogramme, réduction parallèle et tri</p>
+    <div class="accent-bar"></div>
+  </div>
+  <div style="display:grid; grid-template-columns: 1.5fr 1fr; gap: 24px;">
+    <div class="card">
+      <div class="card-title">Compilation &amp; Lancement</div>
+      <pre>cmake -B build -DCMAKE_BUILD_TYPE=Release &amp;&amp; cmake --build build -j
+./build/main_gpu &lt;dossier_images&gt;   |   ./build/main_indus &lt;dossier_images&gt;</pre>
+    </div>
+    <div class="card">
+      <div class="card-title green">Équipe &amp; Matériel</div>
+      <p style="font-size:17px; font-weight:600; margin-bottom:6px;">Klervi Choblet &bull; Médéric Lavirotte &bull; Zahra Ben-Akremi</p>
+      <p style="font-size:14px; color:#94a3b8;">RTX 3050 Laptop (pipeline/nsys) &bull; GTX 1650 (ncu) &bull; Prof. Nicolas Blin</p>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 2: ARCHITECTURE -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">01 // Architecture globale</div>
+    <h2>Pipeline multi-stream CPU/GPU (<code>run_pipeline.hh</code>)</h2>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:18px; flex:1; margin-top:18px; justify-content:space-between;">
+    <ul class="clean" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px 28px;">
+      <li><strong>3 exécutables :</strong> <code>main</code> (CPU), <code>main_gpu</code> (CUDA maison), <code>main_indus</code> (CUB/Thrust).</li>
+      <li><strong>Concurrence :</strong> un stream CUDA dédié par thread OpenMP.</li>
+      <li><strong>Pinned memory :</strong> <code>cudaMallocHost</code> dans <code>image.hh</code> pour les copies asynchrones.</li>
+      <li><strong>Buffers préalloués :</strong> mémoire GPU réutilisée entre images + marqueurs <code>nvtx3</code>.</li>
+    </ul>
+    <div class="shot-box" style="flex:1;">
+      <img src="screenshots/nsys_gpu.png" alt="Timeline Nsight Systems main_gpu" style="max-height:265px;">
+    </div>
+  </div>
+  <div class="footer"><span>Architecture du pipeline</span><span>Slide 2 / 11</span></div>
+</section>
+
+<!-- SLIDE 3: COMPACTION -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">02 // Compaction (compact.cu)</div>
+    <h2>Suppression parallèle des lignes à <code>-27</code></h2>
+  </div>
+  <div>
+    <div class="grid-4">
+      <div class="card"><div class="card-title">Étape 01</div><h3 style="margin-bottom:8px;">Masque</h3><p style="font-size:15px;color:#475569;">Marque les pixels valides <code>val != -27</code>.</p></div>
+      <div class="card"><div class="card-title">Étape 02</div><h3 style="margin-bottom:8px;">Scan local</h3><p style="font-size:15px;color:#475569;">Somme préfixe Kogge-Stone en shared memory.</p></div>
+      <div class="card"><div class="card-title">Étape 03</div><h3 style="margin-bottom:8px;">Scan grille</h3><p style="font-size:15px;color:#475569;">Appels récursifs via <code>scan_block_sums</code>.</p></div>
+      <div class="card"><div class="card-title">Étape 04</div><h3 style="margin-bottom:8px;">Scatter</h3><p style="font-size:15px;color:#475569;">Écrit les pixels valides de façon contiguë.</p></div>
+    </div>
+    <div class="card" style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-size:19px; font-weight:700;">Gain unitaire : jusqu'à <span class="green-text">210x</span> plus rapide que le CPU</div>
+        <div style="font-size:15px; color:#475569; margin-top:4px;">Mesuré sur <code>Broken#5.pgm</code> dans <code>test_compact</code> (0.28 ms GPU contre 59.2 ms CPU).</div>
+      </div>
+      <div class="big-stat green-text">x210</div>
+    </div>
+  </div>
+  <div class="footer"><span>Partie 1 &mdash; Compaction</span><span>Slide 3 / 11</span></div>
+</section>
+
+<!-- SLIDE 4: COMPACTION BOTTLENECK -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">02 // Goulot d'étranglement de la compaction</div>
+    <h2>Allocations dynamiques vs. buffer réutilisé dans CUB</h2>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title red">Version maison (compact.cu)</div>
+      <div class="big-stat red-text">101.4 ms</div>
+      <p style="font-weight:600; margin-bottom:14px;">Temps total de <code>main_gpu</code> (contre 39.3 ms pour <code>main_indus</code>)</p>
+      <ul class="clean" style="gap:10px;">
+        <li><strong>Allocations par image :</strong> <code>cudaMallocAsync</code> appelé récursivement pour <code>index_scan</code> et <code>block_sums</code>.</li>
+        <li><strong>Scan multi-passes :</strong> plusieurs lancements de kernels et synchronisations par image.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="card-title green">Version industrielle (cub::DeviceSelect::If)</div>
+      <div class="big-stat green-text">0 alloc</div>
+      <p style="font-weight:600; margin-bottom:14px;">Scan en une seule passe (Decoupled Look-Back)</p>
+      <ul class="clean" style="gap:10px;">
+        <li><strong>Buffer persistant :</strong> taille calculée une fois, réutilisée via <code>d_temp</code> par worker.</li>
+        <li><strong>1 seul kernel :</strong> supprime la récursion sur les sommes de blocs.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>Partie 1 &mdash; Analyse du coût</span><span>Slide 4 / 11</span></div>
+</section>
+
+<!-- SLIDE 5: EQUALIZE PART 1 -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">03 // Map + Histogramme (equalize.cu)</div>
+    <h2>Fusion de kernels et privatisation en shared memory</h2>
+  </div>
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-title green">Optimisation 1</div>
+      <h3 style="font-size:21px; margin-bottom:10px;">Fusion Map + Histogramme</h3>
+      <p style="font-size:16px; color:#475569; line-height:1.5;"><code>kernel_fix_and_histogram</code> corrige les pixels et remplit l'histogramme en un seul passage mémoire.</p>
+    </div>
+    <div class="card">
+      <div class="card-title">Optimisation 2</div>
+      <h3 style="font-size:21px; margin-bottom:10px;">Décalage sans branchement</h3>
+      <p style="font-size:16px; color:#475569; line-height:1.5;"><code>deltas[i &amp; 3]</code> applique <code>{+1, -5, +3, -8}</code> sans modulo ni divergence de warp.</p>
+    </div>
+    <div class="card">
+      <div class="card-title green">Optimisation 3</div>
+      <h3 style="font-size:21px; margin-bottom:10px;">Histogramme privatisé</h3>
+      <p style="font-size:16px; color:#475569; line-height:1.5;">256 bins en shared memory avec <code>__syncthreads()</code> avant le flush atomique global.</p>
+    </div>
+  </div>
+  <div class="footer"><span>Partie 2 &mdash; Map &amp; Histogramme</span><span>Slide 5 / 11</span></div>
+</section>
+
+<!-- SLIDE 6: EQUALIZE PART 2 -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">03 // Scan CDF, Égalisation &amp; Profiling</div>
+    <h2>Scan en warp-shuffle sur 1 bloc et remapping</h2>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:18px; flex:1; margin-top:18px; justify-content:space-between;">
+    <ul class="clean" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px 28px;">
+      <li><strong>Scan CDF sur 1 bloc :</strong> <code>kernel_scan_hist</code> scanne les 256 bins via <code>__shfl_up_sync</code> (3 barrières).</li>
+      <li><strong>Extraction de <code>cdf_min</code> :</strong> récupéré directement dans le bloc sans retour CPU.</li>
+      <li><strong>LUT en shared memory :</strong> <code>kernel_equalize</code> charge <code>sh_cdf[256]</code> et normalise vers <code>[0, 255]</code>.</li>
+      <li><strong>Résultat :</strong> jusqu'à <strong>x127</strong> sur <code>Broken#21.pgm</code> ; <strong>84.2 % Memory Throughput</strong> (18.0 % SM).</li>
+    </ul>
+    <div class="shot-box" style="flex:1;">
+      <img src="screenshots/ncu_equalize.png" alt="Nsight Compute kernel_fix_and_histogram" style="max-height:260px;">
+    </div>
+  </div>
+  <div class="footer"><span>Partie 2 &mdash; Scan &amp; Égalisation</span><span>Slide 6 / 11</span></div>
+</section>
+
+<!-- SLIDE 7: REDUCE BENCH -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">04 // Réduction parallèle (reduce.cu &amp; bench_reduce.cu)</div>
+    <h2>Évolution des performances sur 3.29M d'entiers</h2>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Version</th><th>Technique d'optimisation</th><th>Médiane (RTX 3050)</th><th>Gain vs v1</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>v1_atomic</code></td><td><code>atomicAdd</code> global naïf par thread</td><td class="red-text">2.023 ms</td><td>1.00x</td></tr>
+      <tr><td><code>v2_shared</code></td><td>Arbre de réduction en shared memory par bloc</td><td>0.236 ms</td><td>8.59x</td></tr>
+      <tr><td><code>v3_local_sum</code></td><td>Boucle grid-stride et somme locale en registres</td><td>0.097 ms</td><td>20.83x</td></tr>
+      <tr class="highlight"><td><code>v4_warp_shuffle</code></td><td><code>__shfl_down_sync</code> + 1 slot shared par warp</td><td class="green-text">0.095 ms</td><td class="green-text">21.25x</td></tr>
+      <tr><td><code>v5_int4_vec</code></td><td>Chargements vectorisés <code>int4</code> + <code>cuda::atomic_ref</code></td><td>0.098 ms</td><td>20.58x</td></tr>
+    </tbody>
+  </table>
+  <div class="footer"><span>Partie 3 &mdash; Benchmark Reduce</span><span>Slide 7 / 11</span></div>
+</section>
+
+<!-- SLIDE 8: REDUCE ANALYSIS -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">04 // Saturation mémoire sur Reduce</div>
+    <h2>Plafond de bande passante DRAM atteint dès v3&ndash;v5</h2>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:16px; flex:1; margin-top:18px; justify-content:space-between;">
+    <div class="grid-3" style="margin-top:0;">
+      <div class="card" style="padding:16px 20px;">
+        <div class="card-title green">Fin de la contention</div>
+        <p style="font-size:15px; line-height:1.45;">Passer de <code>v1</code> à <code>v3</code> supprime les conflits atomiques L2 et les barrières <code>__syncthreads()</code> inutiles.</p>
+      </div>
+      <div class="card" style="padding:16px 20px;">
+        <div class="card-title">Bande passante saturée</div>
+        <p style="font-size:15px; line-height:1.45;"><strong>90.59 % DRAM Throughput</strong> contre 3.34 % SM sur GTX 1650 : le kernel est purement <em>memory-bound</em>.</p>
+      </div>
+      <div class="card" style="padding:16px 20px;">
+        <div class="card-title">Choix retenu (reduce.cu)</div>
+        <p style="font-size:15px; line-height:1.45;"><code>v5</code> supprime toute shared memory tout en gardant les lectures <code>int4</code> et le shuffle intra-warp.</p>
+      </div>
+    </div>
+    <div class="shot-box" style="flex:1;">
+      <img src="screenshots/ncu_reduce.png" alt="Nsight Compute kernel_reduce v5" style="max-height:290px;">
+    </div>
+  </div>
+  <div class="footer"><span>Partie 3 &mdash; Analyse Nsight Compute</span><span>Slide 8 / 11</span></div>
+</section>
+
+<!-- SLIDE 9: INDUSTRIAL -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">05 // Version industrielle (main_indus.cu)</div>
+    <h2>Zéro kernel maison grâce à CUB et Thrust</h2>
+  </div>
+  <div>
+    <table style="margin-top:12px;">
+      <thead>
+        <tr><th>Étape du pipeline</th><th>CUDA maison</th><th>Primitive CUB / Thrust</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Compaction</td><td><code>compact_gpu</code></td><td><code class="green-text">cub::DeviceSelect::If</code></td></tr>
+        <tr><td>Correction périodique</td><td><code>kernel_fix_and_histogram</code></td><td><code class="blue-text">thrust::transform (par_nosync)</code></td></tr>
+        <tr><td>Histogramme 256 bins</td><td><code>kernel_fix_and_histogram</code></td><td><code class="green-text">cub::DeviceHistogram::HistogramEven</code></td></tr>
+        <tr><td>Scan CDF &amp; minimum</td><td><code>kernel_scan_hist</code></td><td><code class="green-text">cub::DeviceScan::InclusiveSum + DeviceReduce::Min</code></td></tr>
+        <tr><td>Égalisation</td><td><code>kernel_equalize</code></td><td><code class="blue-text">thrust::transform (Equalize)</code></td></tr>
+        <tr><td>Somme des pixels</td><td><code>reduce_gpu (v5)</code></td><td><code class="green-text">cub::DeviceReduce::Sum</code></td></tr>
+      </tbody>
+    </table>
+    <div class="grid-2" style="margin-top:18px;">
+      <div class="card"><div class="card-title">Un seul buffer temporaire</div><p style="font-size:15px;"><code>d_temp</code> est alloué une fois par stream et agrandi uniquement si besoin.</p></div>
+      <div class="card"><div class="card-title green">Aucune synchro implicite</div><p style="font-size:15px;"><code>thrust::cuda::par_nosync.on(stream)</code> évite les blocages hôte cachés.</p></div>
+    </div>
+  </div>
+  <div class="footer"><span>Version industrielle &mdash; CUB / Thrust</span><span>Slide 9 / 11</span></div>
+</section>
+
+<!-- SLIDE 10: GLOBAL BENCHMARK -->
+<section class="slide">
+  <div>
+    <div class="eyebrow">06 // Benchmark bout-en-bout (24/24 et 30/30 vérifiés)</div>
+    <h2>Temps total du pipeline avec copies H2D et D2H</h2>
+  </div>
+  <div style="display:flex; flex-direction:column; gap:18px; flex:1; margin-top:18px; justify-content:space-between;">
+    <div class="grid-2" style="margin-top:0; flex:0;">
+      <div class="card" style="padding:18px 22px;">
+        <div style="display:flex; justify-content:space-between; font-weight:700; font-size:17px; margin-bottom:10px;">
+          <span>Run 1 : CUDA maison vs CPU</span><span class="blue-text">x3.05 plus rapide</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:13px;"><span>CPU (OpenMP)</span><span>309.7 ms</span></div>
+        <div class="bar-wrap"><div class="bar" style="width:100%; background:#64748b;"></div></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; margin-top:10px;"><span><code>main_gpu</code> (CUDA + copies)</span><span>101.4 ms</span></div>
+        <div class="bar-wrap"><div class="bar" style="width:32.7%; background:#0284c7;"></div></div>
+      </div>
+      <div class="card" style="padding:18px 22px;">
+        <div style="display:flex; justify-content:space-between; font-weight:700; font-size:17px; margin-bottom:10px;">
+          <span>Run 2 : CUB/Thrust vs CPU</span><span class="green-text">x5.64 plus rapide</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; font-size:13px;"><span>CPU (OpenMP)</span><span>221.6 ms</span></div>
+        <div class="bar-wrap"><div class="bar" style="width:100%; background:#64748b;"></div></div>
+        <div style="display:flex; justify-content:space-between; font-size:13px; margin-top:10px;"><span><code>main_indus</code> (CUB/Thrust + copies)</span><span>39.3 ms</span></div>
+        <div class="bar-wrap"><div class="bar" style="width:17.7%; background:#16a34a;"></div></div>
+      </div>
+    </div>
+    <div class="shot-box" style="flex:1;">
+      <img src="screenshots/nsys_indus.png" alt="Timeline Nsight Systems main_indus" style="max-height:245px;">
+    </div>
+  </div>
+  <div class="footer"><span>Comparatif global</span><span>Slide 10 / 11</span></div>
+</section>
+
+<!-- SLIDE 11: CONCLUSION -->
+<section class="slide dark">
+  <div>
+    <div class="eyebrow">07 // Bilan &amp; Pistes d'amélioration</div>
+    <h2>Ce qu'on retient et ce qu'il reste à optimiser</h2>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title">Points clés</div>
+      <ul class="clean" style="margin-top:14px;">
+        <li><strong>Pipeline memory-bound :</strong> fusionner map + histogramme et vectoriser les lectures en <code>int4</code> sature la bande passante.</li>
+        <li><strong>Coût des allocations :</strong> les <code>cudaMallocAsync</code> et scans multi-passes de <code>compact.cu</code> expliquent les ~62 ms d'écart avec <code>main_indus</code>.</li>
+        <li><strong>Approche industrielle :</strong> CUB atteint <strong>x5.64</strong> sur le pipeline complet sans aucun kernel maison.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="card-title green">Pistes suivantes</div>
+      <ul class="clean" style="margin-top:14px;">
+        <li><strong>Buffer préalloué dans <code>compact.cu</code> :</strong> passer un workspace par stream depuis <code>Worker</code>.</li>
+        <li><strong>Scan en 1 passe :</strong> remplacer le scan récursif par du <em>Decoupled Look-Back</em>.</li>
+        <li><strong>Tri sur GPU :</strong> déplacer le tri final des totaux via <code>cub::DeviceRadixSort</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>24/24 images (local) &amp; 30/30 images (OpenStack) validées GPU == CPU</span><span>Questions</span></div>
+</section>
+
+</body>
+</html>
