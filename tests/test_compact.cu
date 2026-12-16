@@ -61,6 +61,7 @@ int main()
         Image img(entry.path());
         std::vector<int> data(img.buffer, img.buffer + img.size());
         const int image_size = img.width * img.height;
+        img.free_buffer();
 
         auto t0 = std::chrono::steady_clock::now();
         std::vector<int> cpu = compact_cpu(data);

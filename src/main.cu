@@ -67,7 +67,7 @@ int main(int argc, char* argv[])
     {
         auto& image = images[i];
         const int image_size = image.width * image.height;
-        image.to_sort.total = std::reduce(image.buffer, image.buffer + image_size, 0);
+        image.to_sort.total = std::reduce(image.buffer, image.buffer + image_size, 0ULL);
     }
 
     // - All totals are known, sort images accordingly (OPTIONAL)

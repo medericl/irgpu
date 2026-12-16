@@ -20,7 +20,7 @@ inline void fix_image_reference(Image& image)
 {
     fix_image_cpu(image);
     const int image_size = image.width * image.height;
-    image.to_sort.total = std::reduce(image.buffer, image.buffer + image_size, 0);
+    image.to_sort.total = std::reduce(image.buffer, image.buffer + image_size, 0ULL);
 }
 
 inline Image deep_copy(const Image& image)
