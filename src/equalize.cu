@@ -3,26 +3,8 @@
 
 #include <cmath>
 
-// 1. Map de correction des pixels (+1, -5, +3, -8 selon i % 4)
-__global__ void kernel_fix_pixels(int* pixels, int n)
-{
-    int gid = blockIdx.x * blockDim.x + threadIdx.x;
-    if (gid >= n)
-        return;
-
-    int mod = gid % 4;
-    if (mod == 0)
-        pixels[gid] += 1;
-    else if (mod == 1)
-        pixels[gid] -= 5;
-    else if (mod == 2)
-        pixels[gid] += 3;
-    else
-        pixels[gid] -= 8;
-}
-
-// 2. Histogramme 256 bins avec shared memory (output privatization)
-__global__ void kernel_histogram(const int* pixels, int n, int* hist)
+// 1+2. Map de correction (+1, -5, +3, -8) fusionnee avec l'histogramme 256 bins
+__global__ void kernel_fix_and_histogram(int* pixels, int n, int* hist)
 {
     __shared__ int sh_hist[256];
 
@@ -30,45 +12,71 @@ __global__ void kernel_histogram(const int* pixels, int n, int* hist)
         sh_hist[i] = 0;
     __syncthreads();
 
+    const int deltas[4] = {1, -5, 3, -8};
     int stride = blockDim.x * gridDim.x;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += stride)
     {
-        int val = pixels[i];
+        int val = pixels[i] + deltas[i & 3];
+        pixels[i] = val;
         if (val >= 0 && val < 256)
             atomicAdd(&sh_hist[val], 1);
     }
-    __syncthreads(); // obligatoire avant de flush vers la global memory
+    __syncthreads();
 
     for (int i = threadIdx.x; i < 256; i += blockDim.x)
         if (sh_hist[i] > 0)
             atomicAdd(&hist[i], sh_hist[i]);
 }
 
-// 3. Scan inclusif de l'histogramme (1 bloc de 256 threads) + cdf_min
+// 3. Scan inclusif de l'histogramme (1 bloc de 256 threads) en warp-shuffle + cdf_min
 __global__ void kernel_scan_hist(int* hist, int* cdf_min)
 {
-    __shared__ int sh[256];
+    __shared__ int sh_warp[8];
+    __shared__ int sh_cdf[256];
+
     int tid = threadIdx.x;
+    int lane = tid & 31;
+    int warp = tid >> 5;
 
-    sh[tid] = hist[tid];
-    __syncthreads();
+    int val = hist[tid];
 
-    // Kogge-Stone
-    for (int offset = 1; offset < 256; offset *= 2)
+    // Scan intra-warp
+    for (int offset = 1; offset < 32; offset *= 2)
     {
-        int val = 0;
-        if (tid >= offset)
-            val = sh[tid - offset];
-        __syncthreads();
-        sh[tid] += val;
-        __syncthreads();
+        int n = __shfl_up_sync(0xffffffff, val, offset);
+        if (lane >= offset)
+            val += n;
     }
 
-    hist[tid] = sh[tid];
+    if (lane == 31)
+        sh_warp[warp] = val;
+    __syncthreads();
+
+    // Scan des 8 sommes de warp dans le warp 0
+    if (warp == 0)
+    {
+        int w = (tid < 8) ? sh_warp[tid] : 0;
+        for (int offset = 1; offset < 8; offset *= 2)
+        {
+            int n = __shfl_up_sync(0xffffffff, w, offset);
+            if (lane >= offset)
+                w += n;
+        }
+        if (tid < 8)
+            sh_warp[tid] = w;
+    }
+    __syncthreads();
+
+    if (warp > 0)
+        val += sh_warp[warp - 1];
+
+    sh_cdf[tid] = val;
+    hist[tid] = val;
+    __syncthreads();
 
     // Premiere valeur non nulle du scan = cdf_min
-    if (sh[tid] > 0 && (tid == 0 || sh[tid - 1] == 0))
-        *cdf_min = sh[tid];
+    if (val > 0 && (tid == 0 || sh_cdf[tid - 1] == 0))
+        *cdf_min = val;
 }
 
 // 4. Egalisation d'histogramme
@@ -104,10 +112,7 @@ void equalize_gpu(int* d_pixels, int image_size, int* d_hist, int* d_cdf_min, cu
     CUDA_CHECK(cudaMemsetAsync(d_hist, 0, 256 * sizeof(int), stream));
     CUDA_CHECK(cudaMemsetAsync(d_cdf_min, 0, sizeof(int), stream));
 
-    kernel_fix_pixels<<<blocks, threads, 0, stream>>>(d_pixels, image_size);
-    CUDA_CHECK(cudaGetLastError());
-
-    kernel_histogram<<<blocks_hist, threads, 0, stream>>>(d_pixels, image_size, d_hist);
+    kernel_fix_and_histogram<<<blocks_hist, threads, 0, stream>>>(d_pixels, image_size, d_hist);
     CUDA_CHECK(cudaGetLastError());
 
     kernel_scan_hist<<<1, 256, 0, stream>>>(d_hist, d_cdf_min);
