@@ -135,7 +135,7 @@ int main(int argc, char** argv)
             for (int i = 0; i < img.size(); ++i)
                 if (img.buffer[i] != -27)
                     compacted.push_back(img.buffer[i]);
-            free(img.buffer);
+            img.free_buffer();
             all_ok &= check_case(entry.path().filename().string(), compacted);
         }
     }
