@@ -5,13 +5,13 @@
 #include <vector>
 #include <iostream>
 #include <algorithm>
-#include <sstream>
+#include <string>
 #include <filesystem>
 #include <numeric>
 
 #include <nvtx3/nvtx3.hpp>
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
+int main(int argc, char* argv[])
 {
     // -- Pipeline initialization
 
@@ -21,8 +21,10 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 
     using recursive_directory_iterator = std::filesystem::recursive_directory_iterator;
     std::vector<std::string> filepaths;
-    for (const auto& dir_entry : recursive_directory_iterator("/afs/cri.epita.fr/resources/teach/IRGPUA/images"))
-        filepaths.emplace_back(dir_entry.path());
+    const std::string images_dir = argc > 1 ? argv[1] : "../images";
+    for (const auto& dir_entry : recursive_directory_iterator(images_dir))
+        if (dir_entry.is_regular_file())
+            filepaths.emplace_back(dir_entry.path());
 
     // - Init pipeline object
 
@@ -40,7 +42,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
     #pragma omp parallel for
     for (int i = 0; i < nb_images; ++i)
     {
-        // TODO : make it GPU compatible (aka faster)
+        // DONE : make it GPU compatible (aka faster)
         // You will need to copy images one by one on the GPU
         // You can store the images the way you want on the GPU
         // But you should treat the pipeline as a pipeline :
@@ -57,7 +59,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 
     // - First compute the total of each image
 
-    // TODO : make it GPU compatible (aka faster)
+    // DONE : make it GPU compatible (aka faster)
     // You can use multiple CPU threads for your GPU version using openmp or not
     // Up to you :)
     #pragma omp parallel for
@@ -72,38 +74,32 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
     // Moving the actual images is too expensive, sort image indices instead
     // Copying to an id array and sort it instead
 
-    // TODO OPTIONAL : for you GPU version you can store it the way you want
+    // DONE OPTIONAL : for you GPU version you can store it the way you want
     // But just like the CPU version, moving the actual images while sorting will be too slow
-    using ToSort = Image::ToSort;
-    std::vector<ToSort> to_sort(nb_images);
-    std::generate(to_sort.begin(), to_sort.end(), [n = 0, images] () mutable
-    {
-        return images[n++].to_sort;
-    });
+    std::vector<int> order(nb_images);
+    std::iota(order.begin(), order.end(), 0);
 
     // TODO OPTIONAL : make it GPU compatible (aka faster)
-    std::sort(to_sort.begin(), to_sort.end(), [](ToSort a, ToSort b) {
-        return a.total < b.total;
+    std::sort(order.begin(), order.end(), [&images](int a, int b) {
+        return images[a].to_sort.total < images[b].to_sort.total;
     });
 
-    // TODO : Test here that you have the same results
+    // DONE : Test here that you have the same results
     // You can compare visually and should compare image vectors values and "total" values
     // If you did the sorting, check that the ids are in the same order
-    for (const auto& id_sorted : to_sort)
+    for (int i : order)
     {
-        std::cout << "Image #" << images[id_sorted.id].to_sort.id << " total : " << images[id_sorted.id].to_sort.total << std::endl;
-        std::ostringstream oss;
-        oss << "Image#" << images[id_sorted.id].to_sort.id << ".pgm";
-        std::string str = oss.str();
-        images[id_sorted.id].write(str);
+        const int id = images[i].to_sort.id;
+        std::cout << "Image #" << id << " total : " << images[i].to_sort.total << std::endl;
+        images[i].write("Image#" + std::to_string(id) + ".pgm");
     }
 
     std::cout << "Done, the internet is safe now :)" << std::endl;
 
     // Cleaning
-    // TODO : Don't forget to update this if you change allocation style
+    // DONE : Don't forget to update this if you change allocation style
     for (int i = 0; i < nb_images; ++i)
-        free(images[i].buffer);
+        images[i].free_buffer();
 
     return 0;
 }

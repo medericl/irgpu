@@ -8,6 +8,8 @@
 #include <sstream>
 #include <cstdint>
 
+#include "cuda_error_checking.cuh"
+
 struct Image
 {
     Image() = default;
@@ -42,9 +44,9 @@ struct Image
 
         if (magic == "P5")
         {
-            // TODO : Isn't there a better way to allocate the CPU Memory
+            // DONE : Isn't there a better way to allocate the CPU Memory
             // To speed up the Host-to-Device Transfert ?
-            buffer = (int *)malloc(width * height * sizeof(int));
+            buffer = alloc_pinned(width * height);
             infile.seekg(1, infile.cur);
             for (int i = 0; i < width * height; ++i)
             {
@@ -69,9 +71,9 @@ struct Image
                 while (std::getline(lineStream, s, ';'))
                     ++image_size;
             }
-            // TODO : Isn't there a better way to allocate the CPU Memory
+            // DONE : Isn't there a better way to allocate the CPU Memory
             // To speed up the Host-to-Device Transfert ?
-            buffer = (int *)malloc(image_size * sizeof(int));
+            buffer = alloc_pinned(image_size);
 
             std::stringstream lineStream(line);
             std::string s;
@@ -84,6 +86,19 @@ struct Image
         }
         else
             throw std::runtime_error("Bad PPM value");
+    }
+
+    static int *alloc_pinned(int nb_elements)
+    {
+        int *ptr = nullptr;
+        CUDA_CHECK(cudaMallocHost(&ptr, nb_elements * sizeof(int)));
+        return ptr;
+    }
+
+    void free_buffer()
+    {
+        CUDA_CHECK(cudaFreeHost(buffer));
+        buffer = nullptr;
     }
 
     int size() const
